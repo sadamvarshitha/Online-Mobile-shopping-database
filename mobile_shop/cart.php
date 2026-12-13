@@ -1,6 +1,7 @@
 <?php
 include 'db_connect.php';
 session_start();
+include_once 'includes/site_config.php';
 
 // If not logged in redirect to login
 if (!isset($_SESSION['user_id'])) {
@@ -80,8 +81,8 @@ $grand_total += $delivery_charge;
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>">
     <title>Shopping Cart - MobileHub</title>
-    <link rel="stylesheet" href="styles.css">
     <style>
         .cart-container {
             display: grid;
@@ -381,33 +382,11 @@ $grand_total += $delivery_charge;
             }
         }
     </style>
+    <link rel="stylesheet" href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>styles.css">
 </head>
 <body>
 
-<!-- Navbar -->
-<nav class="navbar">
-    <a href="index.php" class="navbar-brand">
-        <span>📱</span> MobileHub
-    </a>
-    
-    <div class="search-container">
-        <input type="text" placeholder="Search for mobiles..." id="searchInput">
-        <button onclick="search()">Search</button>
-    </div>
-
-    <div class="nav-links">
-        <a href="index.php" class="nav-link">Home</a>
-        <a href="cart.php" class="nav-link">
-            🛒 Cart (<?php echo count($items); ?>)
-        </a>
-        <?php if (isset($_SESSION['user_name'])): ?>
-            <a href="#" class="nav-link">👤 <?php echo htmlspecialchars($_SESSION['user_name']); ?></a>
-            <a href="logout.php" class="nav-link">Logout</a>
-        <?php else: ?>
-            <a href="login.php" class="nav-link btn-login">Login</a>
-        <?php endif; ?>
-    </div>
-</nav>
+<?php include 'includes/site_header.php'; ?>
 
 <div style="max-width: 1200px; margin: 0 auto; padding: 20px 15px;">
     <!-- Success Message -->
@@ -508,49 +487,13 @@ $grand_total += $delivery_charge;
     <?php endif; ?>
 </div>
 
-<!-- Footer -->
-<footer>
-    <div class="footer-content">
-        <div class="footer-section">
-            <div class="footer-brand">
-                <span>📱</span>
-                <strong>MobileHub</strong>
-            </div>
-            <p style="font-size: 13px; color: #ccc; margin-bottom: 15px;">Your Trusted Online Mobile Store</p>
-            <ul>
-                <li><a href="#">About Us</a></li>
-                <li><a href="#">Careers</a></li>
-                <li><a href="#">Blog</a></li>
-            </ul>
-        </div>
-        <div class="footer-section">
-            <h3>Help Center</h3>
-            <ul>
-                <li><a href="#">Track Orders</a></li>
-                <li><a href="#">Shipping Info</a></li>
-                <li><a href="#">FAQ</a></li>
-                <li><a href="#">Contact Us</a></li>
-            </ul>
-        </div>
-        <div class="footer-section">
-            <h3>Policies</h3>
-            <ul>
-                <li><a href="#">Return Policy</a></li>
-                <li><a href="#">Terms & Conditions</a></li>
-                <li><a href="#">Privacy Policy</a></li>
-            </ul>
-        </div>
-    </div>
-    <div class="footer-bottom">
-        <p>&copy; 2025 MobileHub | Your Trusted Online Mobile Store</p>
-    </div>
-</footer>
+<?php include 'includes/site_footer.php'; ?>
 
 <script>
     function search() {
         const searchTerm = document.getElementById('searchInput').value;
         if (searchTerm.trim()) {
-            window.location.href = 'search.php?q=' + encodeURIComponent(searchTerm);
+            window.location.href = new URL('search.php?q=' + encodeURIComponent(searchTerm), document.baseURI).href;
         }
     }
 </script>

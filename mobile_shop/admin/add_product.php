@@ -1,51 +1,95 @@
 <?php
-include '../db_connect.php';
+include __DIR__ . '/../db_connect.php';
 session_start();
+include_once __DIR__ . '/../includes/site_config.php';
+include_once __DIR__ . '/../includes/admin_auth.php';
+include_once __DIR__ . '/../includes/product_images.php';
 
-if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] != 'admin') {
-    header("Location: ../login.php");
-    exit();
+mobilehub_require_admin($site_base_url . 'login.php');
+
+$brands_statement = mysqli_prepare($conn, 'SELECT brand_id, brand_name FROM brands ORDER BY brand_name');
+if ($brands_statement === false || !mysqli_stmt_execute($brands_statement)) {
+    throw new RuntimeException('Unable to load product brands: ' . mysqli_error($conn));
+}
+$brands = mysqli_stmt_get_result($brands_statement);
+if ($brands === false) {
+    throw new RuntimeException('Unable to read product brands: ' . mysqli_stmt_error($brands_statement));
 }
 
-// GET BRANDS AND CATEGORIES
-$brands     = mysqli_query($conn, "SELECT * FROM brands");
-$categories = mysqli_query($conn, "SELECT * FROM categories");
+$categories_statement = mysqli_prepare($conn, 'SELECT category_id, category_name FROM categories ORDER BY category_name');
+if ($categories_statement === false || !mysqli_stmt_execute($categories_statement)) {
+    throw new RuntimeException('Unable to load product categories: ' . mysqli_error($conn));
+}
+$categories = mysqli_stmt_get_result($categories_statement);
+if ($categories === false) {
+    throw new RuntimeException('Unable to read product categories: ' . mysqli_stmt_error($categories_statement));
+}
 
 $success = "";
 $error   = "";
+$csrf_token = isset($_SESSION['csrf_token']) ? $_SESSION['csrf_token'] : bin2hex(random_bytes(32));
+$_SESSION['csrf_token'] = $csrf_token;
 
-// ADD PRODUCT
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $brand_id    = $_POST['brand_id'];
-    $category_id = $_POST['category_id'];
-    $name        = mysqli_real_escape_string($conn, $_POST['name']);
-    $price       = $_POST['price'];
-    $stock       = $_POST['stock'];
-    $ram         = mysqli_real_escape_string($conn, $_POST['ram']);
-    $storage     = mysqli_real_escape_string($conn, $_POST['storage']);
-    $camera      = mysqli_real_escape_string($conn, $_POST['camera']);
-    $battery     = mysqli_real_escape_string($conn, $_POST['battery']);
-    $description = mysqli_real_escape_string($conn, $_POST['description']);
-
-    // Handle image upload
-    $image_url = "";
-    if (isset($_FILES['image']) && $_FILES['image']['error'] == 0) {
-        $image_name = time() . "_" . $_FILES['image']['name'];
-        $upload_path = "../images/" . $image_name;
-        if (move_uploaded_file($_FILES['image']['tmp_name'], $upload_path)) {
-            $image_url = "images/" . $image_name;
-        }
-    }
-
-    $sql = "INSERT INTO mobiles 
-            (brand_id, category_id, name, price, stock, ram, storage, camera, battery, description, image_url)
-            VALUES 
-            ($brand_id, $category_id, '$name', $price, $stock, '$ram', '$storage', '$camera', '$battery', '$description', '$image_url')";
-
-    if (mysqli_query($conn, $sql)) {
-        $success = "✅ Product added successfully!";
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $submitted_token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
+    if (!hash_equals($csrf_token, $submitted_token)) {
+        $error = 'Your form session expired. Please reload and try again.';
     } else {
-        $error = "❌ Failed to add product!";
+        $brand_id = isset($_POST['brand_id']) ? filter_var($_POST['brand_id'], FILTER_VALIDATE_INT) : false;
+        $category_id = isset($_POST['category_id']) ? filter_var($_POST['category_id'], FILTER_VALIDATE_INT) : false;
+        $name = isset($_POST['name']) ? trim($_POST['name']) : '';
+        $price = isset($_POST['price']) && is_numeric($_POST['price']) ? (float) $_POST['price'] : -1;
+        $stock = isset($_POST['stock']) ? filter_var($_POST['stock'], FILTER_VALIDATE_INT) : false;
+        $ram = isset($_POST['ram']) ? trim($_POST['ram']) : '';
+        $storage = isset($_POST['storage']) ? trim($_POST['storage']) : '';
+        $camera = isset($_POST['camera']) ? trim($_POST['camera']) : '';
+        $battery = isset($_POST['battery']) ? trim($_POST['battery']) : '';
+        $description = isset($_POST['description']) ? trim($_POST['description']) : '';
+
+        if (!$brand_id || !$category_id || $name === '' || strlen($name) > 100 || $price < 0 || $stock === false || $stock < 0) {
+            $error = 'Enter a valid brand, category, product name, price, and stock quantity.';
+        } else {
+            try {
+                $image_url = mobilehub_store_product_image(isset($_FILES['image']) ? $_FILES['image'] : array());
+                if ($image_url === null) {
+                    $image_url = '';
+                }
+            } catch (RuntimeException $exception) {
+                $error = $exception->getMessage();
+            }
+
+            if ($error === '') {
+                $insert_statement = mysqli_prepare(
+                    $conn,
+                    'INSERT INTO mobiles
+                        (brand_id, category_id, name, price, stock, ram, storage, camera, battery, description, image_url)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                );
+                if ($insert_statement === false) {
+                    throw new RuntimeException('Unable to prepare product creation: ' . mysqli_error($conn));
+                }
+                $insert_types = 'iisdi' . str_repeat('s', 6);
+                if (!mysqli_stmt_bind_param(
+                    $insert_statement,
+                    $insert_types,
+                    $brand_id,
+                    $category_id,
+                    $name,
+                    $price,
+                    $stock,
+                    $ram,
+                    $storage,
+                    $camera,
+                    $battery,
+                    $description,
+                    $image_url
+                ) || !mysqli_stmt_execute($insert_statement)) {
+                    throw new RuntimeException('Unable to add the product: ' . mysqli_stmt_error($insert_statement));
+                }
+                mysqli_stmt_close($insert_statement);
+                $success = 'Product added successfully.';
+            }
+        }
     }
 }
 ?>
@@ -54,6 +98,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="<?php echo htmlspecialchars($site_base_url . 'admin/', ENT_QUOTES, 'UTF-8'); ?>">
     <title>Add Product - Admin</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -163,14 +209,17 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             text-align: center;
         }
     </style>
+    <link rel="stylesheet" href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>styles.css">
 </head>
-<body>
+<body class="admin-page">
+<?php include_once __DIR__ . '/../includes/ambient_decor.php'; ?>
 
 <!-- SIDEBAR -->
 <div class="sidebar">
     <h2>⚙️ Admin Panel</h2>
     <a href="dashboard.php">📊 Dashboard</a>
     <a href="add_product.php" class="active">➕ Add Product</a>
+    <a href="manage_products.php">📱 Manage Products</a>
     <a href="manage_orders.php">📦 Manage Orders</a>
     <a href="manage_users.php">👥 Manage Users</a>
     <a href="../index.php">🏠 View Website</a>
@@ -181,11 +230,16 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 <div class="main">
     <h1>➕ Add New Product</h1>
 
-    <?php if ($success) echo "<div class='success'>$success</div>"; ?>
-    <?php if ($error) echo "<div class='error'>$error</div>"; ?>
+    <?php if ($success !== ''): ?>
+        <div class="success"><?php echo htmlspecialchars($success, ENT_QUOTES, 'UTF-8'); ?></div>
+    <?php endif; ?>
+    <?php if ($error !== ''): ?>
+        <div class="error"><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></div>
+    <?php endif; ?>
 
     <div class="card">
-        <form method="POST" enctype="multipart/form-data">
+        <form method="POST" action="<?php echo htmlspecialchars($site_base_url . 'admin/add_product.php', ENT_QUOTES, 'UTF-8'); ?>" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8'); ?>">
             <div class="form-grid">
 
                 <div class="form-group">
@@ -194,7 +248,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                         <option value="">Select Brand</option>
                         <?php while ($brand = mysqli_fetch_assoc($brands)): ?>
                             <option value="<?php echo $brand['brand_id']; ?>">
-                                <?php echo $brand['brand_name']; ?>
+                                <?php echo htmlspecialchars($brand['brand_name'], ENT_QUOTES, 'UTF-8'); ?>
                             </option>
                         <?php endwhile; ?>
                     </select>
@@ -206,7 +260,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                         <option value="">Select Category</option>
                         <?php while ($cat = mysqli_fetch_assoc($categories)): ?>
                             <option value="<?php echo $cat['category_id']; ?>">
-                                <?php echo $cat['category_name']; ?>
+                                <?php echo htmlspecialchars($cat['category_name'], ENT_QUOTES, 'UTF-8'); ?>
                             </option>
                         <?php endwhile; ?>
                     </select>

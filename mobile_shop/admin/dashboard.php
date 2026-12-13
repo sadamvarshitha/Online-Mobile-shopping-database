@@ -1,31 +1,59 @@
 <?php
-include '../db_connect.php';
+include __DIR__ . '/../db_connect.php';
 session_start();
+include_once __DIR__ . '/../includes/site_config.php';
+include_once __DIR__ . '/../includes/admin_auth.php';
 
-if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] != 'admin') {
-    header("Location: ../login.php");
-    exit();
+mobilehub_require_admin($site_base_url . 'login.php');
+
+$stats_statement = mysqli_prepare(
+    $conn,
+    "SELECT
+        (SELECT COUNT(*) FROM orders) AS total_orders,
+        (SELECT COUNT(*) FROM users) AS total_users,
+        (SELECT COALESCE(SUM(total_amount), 0) FROM orders WHERE status <> 'cancelled') AS total_sales,
+        (SELECT COUNT(*) FROM mobiles) AS total_products"
+);
+if ($stats_statement === false) {
+    throw new RuntimeException('Unable to prepare dashboard totals: ' . mysqli_error($conn));
 }
+if (!mysqli_stmt_execute($stats_statement)) {
+    throw new RuntimeException('Unable to load dashboard totals: ' . mysqli_stmt_error($stats_statement));
+}
+if (!mysqli_stmt_bind_result($stats_statement, $total_orders, $total_users, $total_sales, $total_products)
+    || mysqli_stmt_fetch($stats_statement) !== true) {
+    throw new RuntimeException('Unable to read dashboard totals: ' . mysqli_stmt_error($stats_statement));
+}
+mysqli_stmt_close($stats_statement);
 
-// Total Stats
-$total_orders   = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM orders"))['total'];
-$total_users    = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM users WHERE role='customer'"))['total'];
-$total_products = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) as total FROM mobiles"))['total'];
-$total_revenue  = mysqli_fetch_assoc(mysqli_query($conn, "SELECT SUM(total_amount) as total FROM orders"))['total'];
-
-// Recent Orders
-$orders_sql = "SELECT o.*, u.name as customer_name 
-               FROM orders o 
-               JOIN users u ON o.user_id = u.user_id 
-               ORDER BY o.order_date DESC 
-               LIMIT 10";
-$orders_result = mysqli_query($conn, $orders_sql);
+$orders_statement = mysqli_prepare(
+    $conn,
+    'SELECT o.order_id, u.name AS customer_name, o.total_amount, o.payment_method, o.status, o.order_date
+     FROM orders o
+     JOIN users u ON o.user_id = u.user_id
+     ORDER BY o.order_date DESC
+     LIMIT 10'
+);
+if ($orders_statement === false) {
+    throw new RuntimeException('Unable to prepare recent orders: ' . mysqli_error($conn));
+}
+if (!mysqli_stmt_execute($orders_statement)) {
+    throw new RuntimeException('Unable to load recent orders: ' . mysqli_stmt_error($orders_statement));
+}
+$orders_result = mysqli_stmt_get_result($orders_statement);
+if ($orders_result === false) {
+    throw new RuntimeException('Unable to read recent orders: ' . mysqli_stmt_error($orders_statement));
+}
+$recent_orders = mysqli_fetch_all($orders_result, MYSQLI_ASSOC);
+mysqli_stmt_close($orders_statement);
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="<?php echo htmlspecialchars($site_base_url . 'admin/', ENT_QUOTES, 'UTF-8'); ?>">
     <title>Admin Dashboard</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -142,14 +170,17 @@ $orders_result = mysqli_query($conn, $orders_sql);
         .status.delivered { background: #d4edda; color: #155724; }
         .status.cancelled { background: #f8d7da; color: #721c24; }
     </style>
+    <link rel="stylesheet" href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>styles.css">
 </head>
-<body>
+<body class="admin-page">
+<?php include_once __DIR__ . '/../includes/ambient_decor.php'; ?>
 
 <!-- SIDEBAR -->
 <div class="sidebar">
     <h2>⚙️ Admin Panel</h2>
     <a href="dashboard.php" class="active">📊 Dashboard</a>
     <a href="add_product.php">➕ Add Product</a>
+    <a href="manage_products.php">📱 Manage Products</a>
     <a href="manage_orders.php">📦 Manage Orders</a>
     <a href="manage_users.php">👥 Manage Users</a>
     <a href="../index.php">🏠 View Website</a>
@@ -173,14 +204,14 @@ $orders_result = mysqli_query($conn, $orders_sql);
             <div class="label">Total Users</div>
         </div>
         <div class="stat-card">
-            <div class="icon">📱</div>
-            <div class="number"><?php echo $total_products; ?></div>
-            <div class="label">Total Products</div>
+            <div class="icon">💰</div>
+            <div class="number">₹<?php echo number_format((float) $total_sales, 2); ?></div>
+            <div class="label">Total Sales</div>
         </div>
         <div class="stat-card">
-            <div class="icon">💰</div>
-            <div class="number">₹<?php echo number_format($total_revenue ?? 0); ?></div>
-            <div class="label">Total Revenue</div>
+            <div class="icon">📱</div>
+            <div class="number"><?php echo (int) $total_products; ?></div>
+            <div class="label">Total Products</div>
         </div>
     </div>
 
@@ -196,20 +227,25 @@ $orders_result = mysqli_query($conn, $orders_sql);
                 <th>Status</th>
                 <th>Date</th>
             </tr>
-            <?php while ($order = mysqli_fetch_assoc($orders_result)): ?>
+            <?php foreach ($recent_orders as $order): ?>
             <tr>
-                <td>#<?php echo $order['order_id']; ?></td>
-                <td><?php echo $order['customer_name']; ?></td>
-                <td>₹<?php echo number_format($order['total_amount']); ?></td>
-                <td><?php echo $order['payment_method']; ?></td>
+                <td>#<?php echo (int) $order['order_id']; ?></td>
+                <td><?php echo htmlspecialchars($order['customer_name'], ENT_QUOTES, 'UTF-8'); ?></td>
+                <td>₹<?php echo number_format((float) $order['total_amount'], 2); ?></td>
+                <td><?php echo htmlspecialchars($order['payment_method'], ENT_QUOTES, 'UTF-8'); ?></td>
                 <td>
-                    <span class="status <?php echo $order['status']; ?>">
-                        <?php echo ucfirst($order['status']); ?>
+                    <span class="status <?php echo htmlspecialchars($order['status'], ENT_QUOTES, 'UTF-8'); ?>">
+                        <?php echo htmlspecialchars(ucfirst($order['status']), ENT_QUOTES, 'UTF-8'); ?>
                     </span>
                 </td>
                 <td><?php echo date('d M Y', strtotime($order['order_date'])); ?></td>
             </tr>
-            <?php endwhile; ?>
+            <?php endforeach; ?>
+            <?php if (count($recent_orders) === 0): ?>
+            <tr>
+                <td colspan="6">No orders have been placed yet.</td>
+            </tr>
+            <?php endif; ?>
         </table>
     </div>
 </div>

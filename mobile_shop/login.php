@@ -1,30 +1,59 @@
 <?php
 include 'db_connect.php';
 session_start();
+include_once 'includes/site_config.php';
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $email    = mysqli_real_escape_string($conn, $_POST['email']);
-    $password = MD5($_POST['password']);
-
-    $sql    = "SELECT * FROM users WHERE email='$email' AND password='$password'";
-    $result = mysqli_query($conn, $sql);
-
-    if (mysqli_num_rows($result) == 1) {
-        $user = mysqli_fetch_assoc($result);
-        $_SESSION['user_id']   = $user['user_id'];
-        $_SESSION['user_name'] = $user['name'];
-        $_SESSION['user_role'] = $user['role'];
-
-        // Redirect based on role
-        if ($user['role'] == 'admin') {
-            header("Location: admin/dashboard.php");
-        } else {
-            header("Location: index.php");
-        }
-        exit();
-    } else {
-        $error = "Invalid email or password!";
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $email = isset($_POST['email']) ? trim($_POST['email']) : '';
+    $password = isset($_POST['password']) ? (string) $_POST['password'] : '';
+    $login_statement = mysqli_prepare($conn, 'SELECT user_id, name, password, role FROM users WHERE email = ? LIMIT 1');
+    if ($login_statement === false) {
+        throw new RuntimeException('Unable to prepare the login query: ' . mysqli_error($conn));
     }
+    if (!mysqli_stmt_bind_param($login_statement, 's', $email) || !mysqli_stmt_execute($login_statement)) {
+        throw new RuntimeException('Unable to check the login credentials: ' . mysqli_stmt_error($login_statement));
+    }
+
+    $login_result = mysqli_stmt_get_result($login_statement);
+    if ($login_result === false) {
+        throw new RuntimeException('Unable to read the login result: ' . mysqli_stmt_error($login_statement));
+    }
+    $user = mysqli_fetch_assoc($login_result);
+    mysqli_stmt_close($login_statement);
+
+    $stored_password = $user ? (string) $user['password'] : '';
+    $password_is_valid = $user && password_verify($password, $stored_password);
+    $is_legacy_md5 = $user && preg_match('/^[a-f0-9]{32}$/i', $stored_password) === 1;
+    if (!$password_is_valid && $is_legacy_md5) {
+        $password_is_valid = hash_equals(strtolower($stored_password), md5($password));
+        if ($password_is_valid) {
+            $upgraded_password = password_hash($password, PASSWORD_DEFAULT);
+            $upgrade_statement = mysqli_prepare($conn, 'UPDATE users SET password = ? WHERE user_id = ? AND password = ?');
+            if ($upgrade_statement === false) {
+                throw new RuntimeException('Unable to prepare password upgrade: ' . mysqli_error($conn));
+            }
+            $user_id = (int) $user['user_id'];
+            if (!mysqli_stmt_bind_param($upgrade_statement, 'sis', $upgraded_password, $user_id, $stored_password)
+                || !mysqli_stmt_execute($upgrade_statement)) {
+                throw new RuntimeException('Unable to upgrade the account password: ' . mysqli_stmt_error($upgrade_statement));
+            }
+            mysqli_stmt_close($upgrade_statement);
+        }
+    }
+
+    if ($password_is_valid) {
+        session_regenerate_id(true);
+        $user_role = strtolower(trim((string) $user['role']));
+        $_SESSION['user_id'] = (int) $user['user_id'];
+        $_SESSION['user_name'] = $user['name'];
+        $_SESSION['user_role'] = $user_role;
+
+        $destination = $user_role === 'admin' ? 'admin/dashboard.php' : 'index.php';
+        header('Location: ' . $site_base_url . $destination);
+        exit();
+    }
+
+    $error = 'Invalid email or password!';
 }
 ?>
 
@@ -33,16 +62,15 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>">
     <title>Login - MobileHub</title>
-    <link rel="stylesheet" href="styles.css">
     <style>
         body {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: #f4f7fb;
             min-height: 100vh;
             display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
+            flex-direction: column;
+            padding: 0;
             font-family: '-apple-system', 'Segoe UI', 'Roboto', sans-serif;
         }
 
@@ -266,66 +294,148 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             }
         }
     </style>
+    <link rel="stylesheet" href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>styles.css">
 </head>
-<body>
+<body class="auth-page auth-login-page">
+<?php include 'includes/site_header.php'; ?>
 
-<div class="login-container">
-    <div class="login-header">
-        <div class="login-logo">
-            <span>📱</span>
-            <a href="index.php">MobileHub</a>
+<div class="auth-shell">
+    <section class="auth-showcase">
+        <div class="auth-showcase-copy">
+            <a class="auth-brand" href="index.php">
+                <span aria-hidden="true">📱</span>
+                <strong>MobileHub</strong>
+            </a>
+            <p class="auth-eyebrow">YOUR NEXT UPGRADE STARTS HERE</p>
+            <h1>Welcome back</h1>
+            <p class="auth-intro-copy">Sign in to pick up where you left off and find a phone that fits your life.</p>
+            <div class="auth-tagline-rotator" data-auth-taglines aria-label="MobileHub benefits">
+                <span class="is-active">20% off on every phone</span>
+                <span>Free shipping above ₹500</span>
+                <span>Easy 30-day returns</span>
+            </div>
+            <div class="auth-stats" aria-label="MobileHub highlights">
+                <div class="auth-stat">
+                    <strong class="auth-stat-number" data-count-up="10" data-count-suffix="k+" data-count-decimals="0">0k+</strong>
+                    <span>happy customers</span>
+                </div>
+                <div class="auth-stat">
+                    <strong class="auth-stat-number" data-count-up="4.8" data-count-suffix="★" data-count-decimals="1">0.0★</strong>
+                    <span>shopper rating</span>
+                </div>
+                <div class="auth-stat">
+                    <strong class="auth-stat-number">Free</strong>
+                    <span>delivery over ₹500</span>
+                </div>
+            </div>
         </div>
-        <h2>Login to your account</h2>
-        <p>Shop amazing mobiles at best prices</p>
-    </div>
-
-    <?php if (isset($error)): ?>
-        <div class="error-banner">❌ <?php echo htmlspecialchars($error); ?></div>
-    <?php endif; ?>
-
-    <form method="POST" action="">
-        <div class="form-group">
-            <label for="email">Email Address</label>
-            <input 
-                type="email" 
-                id="email" 
-                name="email" 
-                placeholder="Enter your email" 
-                required
-                autofocus>
+        <div class="auth-phone-stage" aria-hidden="true">
+            <div class="auth-phone-orbit auth-phone-orbit-one"></div>
+            <div class="auth-phone-orbit auth-phone-orbit-two"></div>
+            <span class="auth-mini-phone auth-mini-phone-one"></span>
+            <span class="auth-mini-phone auth-mini-phone-two"></span>
+            <span class="auth-mini-phone auth-mini-phone-three"></span>
+            <span class="auth-mini-phone auth-mini-phone-four"></span>
+            <span class="auth-mini-phone auth-mini-phone-five"></span>
+            <div class="auth-phone-mockup">
+                <div class="auth-phone-speaker"></div>
+                <div class="auth-phone-screen">
+                    <span class="auth-phone-status">9:41 <span>5G · 100%</span></span>
+                    <span class="auth-phone-logo">mh</span>
+                    <span class="auth-phone-art">📱</span>
+                    <span class="auth-phone-copy">Find your next favorite</span>
+                    <span class="auth-phone-button">Explore phones</span>
+                </div>
+            </div>
+            <span class="auth-tech-chip auth-tech-chip-one">5G</span>
+            <span class="auth-tech-chip auth-tech-chip-two">120Hz</span>
+            <span class="auth-tech-chip auth-tech-chip-three">108MP</span>
+            <span class="auth-tech-chip auth-tech-chip-four">5000mAh</span>
         </div>
+    </section>
 
-        <div class="form-group">
-            <label for="password">Password</label>
-            <input 
-                type="password" 
-                id="password" 
-                name="password" 
-                placeholder="Enter your password" 
-                required>
+    <main class="auth-panel">
+        <div class="login-container auth-card">
+            <div class="login-header auth-form-header">
+                <h2>Login to your account</h2>
+                <p>Welcome back to MobileHub</p>
+            </div>
+
+            <?php if (isset($error)): ?>
+                <div class="error-banner" data-auth-error role="alert">❌ <?php echo htmlspecialchars($error); ?></div>
+            <?php endif; ?>
+
+            <form class="auth-form" method="POST" action="<?php echo htmlspecialchars($site_base_url . 'login.php', ENT_QUOTES, 'UTF-8'); ?>">
+                <div class="form-group">
+                    <div class="auth-input-wrap">
+                        <span class="auth-input-icon" aria-hidden="true">✉</span>
+                        <input
+                            type="email"
+                            id="email"
+                            name="email"
+                            placeholder=" "
+                            autocomplete="email"
+                            required
+                            autofocus>
+                        <label for="email">Email Address</label>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <div class="auth-input-wrap">
+                        <span class="auth-input-icon" aria-hidden="true">●</span>
+                        <input
+                            type="password"
+                            id="password"
+                            name="password"
+                            placeholder=" "
+                            autocomplete="current-password"
+                            required>
+                        <label for="password">Password</label>
+                        <button class="auth-password-toggle" type="button" data-toggle-password="password" aria-label="Show password" aria-pressed="false">Show</button>
+                    </div>
+                </div>
+
+                <div class="remember-forgot">
+                    <label>
+                        <input type="checkbox" name="remember"> Remember me
+                    </label>
+                    <a href="#">Forgot password?</a>
+                </div>
+
+                <button type="submit" class="login-btn auth-submit" data-auth-submit>
+                    <span>Login</span><span class="auth-spinner" aria-hidden="true"></span>
+                </button>
+            </form>
+
+            <div class="auth-social-divider"><span>or continue with</span></div>
+            <div class="auth-social-actions">
+                <button class="auth-provider-button" type="button" aria-label="Google sign-in, coming soon">
+                    <span class="auth-provider-mark auth-google-mark" aria-hidden="true">G</span>
+                    <span>Google</span>
+                    <span class="auth-provider-tooltip" role="tooltip">Coming soon</span>
+                </button>
+                <button class="auth-provider-button" type="button" aria-label="Phone OTP sign-in, coming soon">
+                    <span class="auth-provider-mark" aria-hidden="true">☎</span>
+                    <span>Phone OTP</span>
+                    <span class="auth-provider-tooltip" role="tooltip">Coming soon</span>
+                </button>
+            </div>
+
+            <div class="login-divider">Don't have an account?</div>
+
+            <div class="signup-section">
+                <p>New to MobileHub? Create an account to shop</p>
+                <a href="register.php" class="signup-btn">Create Account</a>
+            </div>
+
+            <div class="home-link">
+                <a href="index.php">← Continue shopping as guest</a>
+            </div>
         </div>
-
-        <div class="remember-forgot">
-            <label style="font-weight: 400;">
-                <input type="checkbox" name="remember"> Remember me
-            </label>
-            <a href="#">Forgot password?</a>
-        </div>
-
-        <button type="submit" class="login-btn">Login</button>
-    </form>
-
-    <div class="login-divider">Don't have an account?</div>
-
-    <div class="signup-section">
-        <p>New to MobileHub? Create an account to shop</p>
-        <a href="register.php" class="signup-btn">Create Account</a>
-    </div>
-
-    <div class="home-link">
-        <a href="index.php">← Continue shopping as guest</a>
-    </div>
+    </main>
 </div>
 
+<?php include 'includes/site_footer.php'; ?>
 </body>
 </html>

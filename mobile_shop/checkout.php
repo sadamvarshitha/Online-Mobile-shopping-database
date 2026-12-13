@@ -1,6 +1,7 @@
 <?php
 include 'db_connect.php';
 session_start();
+include_once 'includes/site_config.php';
 
 if (!isset($_SESSION['user_id'])) {
     header("Location: login.php");
@@ -69,6 +70,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>">
     <title>Checkout - Mobile Shop</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -194,27 +197,18 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             margin-top: 40px;
         }
     </style>
+    <link rel="stylesheet" href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>styles.css">
 </head>
-<body>
+<body class="checkout-page">
 
-<div class="navbar">
-    <h1>📱 Mobile Shop</h1>
-    <div class="nav-links">
-        <a href="index.php">🏠 Home</a>
-        <a href="cart.php">🛒 Cart</a>
-        <?php if (isset($_SESSION['user_name'])): ?>
-            <a href="#">👤 <?php echo $_SESSION['user_name']; ?></a>
-            <a href="logout.php">🚪 Logout</a>
-        <?php endif; ?>
-    </div>
-</div>
+<?php include 'includes/site_header.php'; ?>
 
-<a href="cart.php" class="back-btn">← Back to Cart</a>
+<a href="cart.php" class="checkout-back-link">← Back to Cart</a>
 
-<form method="POST">
-<div class="container">
+<form method="POST" action="<?php echo htmlspecialchars($site_base_url . 'checkout.php', ENT_QUOTES, 'UTF-8'); ?>">
+<div class="checkout-container">
     <div>
-        <div class="card">
+        <div class="checkout-card">
             <h2>📍 Delivery Address</h2>
             <div class="form-group">
                 <label>Full Address</label>
@@ -235,7 +229,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             </div>
         </div>
 
-        <div class="card">
+        <div class="checkout-card">
             <h2>💳 Payment Method</h2>
             <label class="payment-option">
                 <input type="radio" name="payment" 
@@ -258,7 +252,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     </div>
 
     <div>
-        <div class="card">
+        <div class="checkout-card">
             <h2>🧾 Order Summary</h2>
             <?php foreach ($items as $item): ?>
             <div class="order-item">
@@ -295,9 +289,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 </div>
 </form>
 
-<footer>
-    <p>© 2025 Mobile Shop | All Rights Reserved</p>
-</footer>
+<?php include 'includes/site_footer.php'; ?>
 
 </body>
 </html>

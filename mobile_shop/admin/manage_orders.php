@@ -1,11 +1,10 @@
 <?php
-include '../db_connect.php';
+include __DIR__ . '/../db_connect.php';
 session_start();
+include_once __DIR__ . '/../includes/site_config.php';
+include_once __DIR__ . '/../includes/admin_auth.php';
 
-if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] != 'admin') {
-    header("Location: ../login.php");
-    exit();
-}
+mobilehub_require_admin($site_base_url . 'login.php');
 
 // UPDATE ORDER STATUS
 if (isset($_GET['update_status'])) {
@@ -30,6 +29,8 @@ $orders_result = mysqli_query($conn, $sql);
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <base href="<?php echo htmlspecialchars($site_base_url . 'admin/', ENT_QUOTES, 'UTF-8'); ?>">
     <title>Manage Orders - Admin</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -141,14 +142,17 @@ $orders_result = mysqli_query($conn, $sql);
             font-size: 12px;
         }
     </style>
+    <link rel="stylesheet" href="<?php echo htmlspecialchars($site_base_url, ENT_QUOTES, 'UTF-8'); ?>styles.css">
 </head>
-<body>
+<body class="admin-page">
+<?php include_once __DIR__ . '/../includes/ambient_decor.php'; ?>
 
 <!-- SIDEBAR -->
 <div class="sidebar">
     <h2>⚙️ Admin Panel</h2>
     <a href="dashboard.php">📊 Dashboard</a>
     <a href="add_product.php">➕ Add Product</a>
+    <a href="manage_products.php">📱 Manage Products</a>
     <a href="manage_orders.php" class="active">📦 Manage Orders</a>
     <a href="manage_users.php">👥 Manage Users</a>
     <a href="../index.php">🏠 View Website</a>
@@ -221,7 +225,10 @@ $orders_result = mysqli_query($conn, $sql);
 <script>
 function updateStatus(orderId) {
     var status = document.getElementById('status_' + orderId).value;
-    window.location.href = 'manage_orders.php?update_status=1&order_id=' + orderId + '&status=' + status;
+    window.location.href = new URL(
+        'manage_orders.php?update_status=1&order_id=' + orderId + '&status=' + status,
+        document.baseURI
+    ).href;
 }
 </script>
 
