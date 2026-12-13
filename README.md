@@ -68,7 +68,9 @@ mobile_shop/
 Create an admin user in the `users` table of the database, then log in and open the Admin menu. (Never share or commit real passwords.)
 
 ## Screenshots
-
+![Home page](home.png.jpeg)
+![Login page](login.png.jpeg)
+![Admin dashboard](dashboard.png.jpeg)
 
 
 ## Author
